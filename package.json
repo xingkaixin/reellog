@@ -1,0 +1,18 @@
+{
+  "name": "reellog",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:server": "pnpm --filter @reellog/server dev",
+    "dev:web": "pnpm --filter @reellog/web dev",
+    "build": "pnpm --filter @reellog/core build && pnpm --filter @reellog/server build && pnpm --filter @reellog/web build && pnpm --filter @reellog/cli build",
+    "start": "pnpm --filter @reellog/server start",
+    "deploy": "bash scripts/deploy.sh",
+    "reellog": "node apps/cli/dist/index.js",
+    "db:generate": "pnpm --filter @reellog/core db:generate",
+    "db:migrate": "pnpm --filter @reellog/core build && pnpm --filter @reellog/core db:migrate",
+    "sync:tmdb": "pnpm --filter @reellog/core build && pnpm --filter @reellog/core sync:tmdb",
+    "typecheck": "pnpm --filter @reellog/core build && pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@12.29.0"
+}
