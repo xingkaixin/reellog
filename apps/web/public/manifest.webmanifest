@@ -1,0 +1,16 @@
+{
+  "name": "ReelLog · 私人影库",
+  "short_name": "ReelLog",
+  "description": "个人电影与电视剧记录中心",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101010",
+  "theme_color": "#101010",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#101010"/>
+  <g transform="translate(12 12)" fill="#ff704b">
+    <path transform="rotate(0 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(36 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(72 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(108 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(144 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(180 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(216 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(252 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(288 20 20)" d="M17 1h7l-3 12h-4z"/>
+    <path transform="rotate(324 20 20)" d="M17 1h7l-3 12h-4z"/>
+  </g>
+</svg>
