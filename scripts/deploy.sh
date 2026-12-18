@@ -61,6 +61,7 @@ ssh "$REMOTE_HOST" "set -euo pipefail
 export PATH=\"\$HOME/.local/bin:\$HOME/.local/share/mise/shims:\$PATH\"
 cd '${REMOTE_DIR}'
 mise trust
+mise install
 mise exec -- pnpm install --prod --frozen-lockfile --filter @reellog/server... --filter @reellog/cli
 NODE_BIN=\"\$(mise which node)\"
 \"\$NODE_BIN\" packages/core/dist/db/migrate.js
