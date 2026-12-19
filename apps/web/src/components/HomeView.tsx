@@ -12,14 +12,15 @@ interface HomeViewProps {
   onOpenDetail: (id: number) => void;
 }
 
-type TabKey = "all" | "watching" | "watchlist" | "watched" | "liked";
+type TabKey = "all" | "watching" | "watchlist" | "watched" | "dropped" | "liked";
 type SortKey = "recent" | "tmdb_rating" | "release_date" | "added";
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "all", label: "全部" },
-  { key: "watching", label: "在看" },
-  { key: "watchlist", label: "愿望清单" },
+  { key: "watching", label: "在追" },
+  { key: "watchlist", label: "想看" },
   { key: "watched", label: "已看" },
+  { key: "dropped", label: "弃坑" },
   { key: "liked", label: "喜欢" },
 ];
 
@@ -281,7 +282,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
           </div>
 
           {spotlightList.length > 1 && (
-            <div className="reel" aria-label="切换在看剧集">
+            <div className="reel" aria-label="切换在追剧集">
               {spotlightList.slice(0, 5).map((item, idx) => {
                 const thumb = tmdbImg(item.backdropPath || item.posterPath, "w300");
                 return (

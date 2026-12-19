@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bookmark, Check, ChevronRight, Clock, Heart, PenLine, Search, X } from "lucide-react";
+import { ChevronRight, Heart, PenLine, Search, X } from "lucide-react";
 import {
   api,
   formatYear,
@@ -9,6 +9,7 @@ import {
   type TmdbPreviewDetail,
   type TmdbSearchResult,
 } from "../api";
+import { MediaMetaStrip, StatusCapsule, TmdbRatingBadge } from "./MediaWidgets";
 import { NoteModal } from "./NoteModal";
 
 interface SearchViewProps {
@@ -180,10 +181,12 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
                   </div>
                   <div className="match-meta">
                     <strong>{item.title}</strong>
-                    <small>
-                      {formatYear(item.releaseDate)} · {item.mediaType === "movie" ? "电影" : "剧集"}
-                      {item.voteAverage ? ` · TMDB ${item.voteAverage.toFixed(1)}` : ""}
-                    </small>
+                    <div className="match-sub-row">
+                      <small>
+                        {formatYear(item.releaseDate)} · {item.mediaType === "movie" ? "电影" : "剧集"}
+                      </small>
+                      <TmdbRatingBadge voteAverage={item.voteAverage} compact />
+                    </div>
                   </div>
                   <small className={item.inLibrary ? "owned" : ""}>
                     {item.inLibrary && item.status ? `已收录 · ${STATUS_LABELS[item.status]}` : "未收录"}
@@ -205,66 +208,50 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
                     ? `已收录 · ${STATUS_LABELS[active.status]}`
                     : "TMDB 实时预览 · 尚未写入本地库"}
                 </small>
-                <h2>{active.title}</h2>
-                <div style={{ color: "var(--color-text-secondary)", fontSize: 14 }}>
-                  {formatYear(active.releaseDate)} · {active.mediaType === "movie" ? "电影" : "剧集"}
-                  {preview?.genres?.length ? ` · ${preview.genres.slice(0, 3).join(" / ")}` : ""}
-                  {active.voteAverage ? ` · TMDB ${active.voteAverage.toFixed(1)}` : ""}
-                </div>
+                <h2 className="preview-title">{active.title}</h2>
+                <MediaMetaStrip
+                  mediaType={active.mediaType}
+                  releaseDate={active.releaseDate}
+                  runtimeMinutes={preview?.runtimeMinutes}
+                  seasonCount={preview?.seasonCount}
+                  episodeCount={preview?.episodeCount}
+                  genres={preview?.genres?.slice(0, 3) ?? []}
+                  voteAverage={active.voteAverage}
+                />
                 {preview?.directors?.length ? (
-                  <small style={{ marginTop: 6 }}>
+                  <small style={{ marginTop: 8 }}>
                     {active.mediaType === "movie" ? "导演" : "主创"}：{preview.directors.join(" / ")}
                   </small>
                 ) : null}
                 {active.overview && <p className="preview-overview">{active.overview}</p>}
 
-                <div className="actions-row">
+                <div className="action-dock" role="toolbar" aria-label="快捷收录操作">
+                  <StatusCapsule
+                    mediaType={active.mediaType}
+                    status={active.status}
+                    disabled={saving}
+                    onChange={(st) => void saveAction({ status: st })}
+                  />
                   <button
                     type="button"
                     disabled={saving}
-                    className={
-                      active.status === "watchlist" || !active.status ? "btn-primary" : "btn-glass"
-                    }
-                    onClick={() => void saveAction({ status: "watchlist" })}
-                  >
-                    <Bookmark size={15} />
-                    <span>想看</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={active.status === "watching" ? "btn-primary" : "btn-glass"}
-                    onClick={() => void saveAction({ status: "watching" })}
-                  >
-                    <Clock size={15} />
-                    <span>在看</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={active.status === "watched" ? "btn-primary" : "btn-glass"}
-                    onClick={() => void saveAction({ status: "watched" })}
-                  >
-                    <Check size={15} />
-                    <span>已看</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={`btn-glass ${active.liked ? "liked" : ""}`}
+                    className={`icon-btn like-btn ${active.liked ? "active" : ""}`}
                     onClick={() => void saveAction({ liked: !active.liked })}
+                    aria-label={active.liked ? "取消喜欢" : "喜欢"}
+                    data-tip={active.liked ? "已喜欢 · 点击取消" : "喜欢 · 独立标记"}
                   >
-                    <Heart size={15} fill={active.liked ? "currentColor" : "none"} />
-                    <span>{active.liked ? "已喜欢" : "喜欢"}</span>
+                    <Heart size={17} fill={active.liked ? "currentColor" : "none"} />
                   </button>
+                  <span className="dock-divider" aria-hidden="true" />
                   <button
                     type="button"
                     disabled={saving}
-                    className="btn-glass"
+                    className="icon-btn utility"
                     onClick={() => setNoteOpen(true)}
+                    aria-label="写短评并收录"
+                    data-tip="写短评并收录"
                   >
-                    <PenLine size={15} />
-                    <span>写短评</span>
+                    <PenLine size={16} />
                   </button>
                 </div>
 

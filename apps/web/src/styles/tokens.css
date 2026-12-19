@@ -3,28 +3,42 @@
   --color-surface: #1b1b1b;
   --color-surface-raised: #282828;
   --color-text: #fffaf1;
-  --color-text-secondary: #d3cfc8;
-  --color-text-muted: #aaa69f;
+  --color-text-secondary: #cfcbc4;
+  --color-text-muted: #98948d;
   --color-accent: #ff704b;
+  --color-accent-soft: rgba(255, 112, 75, 0.16);
   --color-accent-text: #1c100c;
   --color-like: #ff7158;
+  --color-like-soft: rgba(255, 113, 88, 0.16);
   --color-watched: #96d4ad;
+  --color-watched-soft: rgba(150, 212, 173, 0.16);
+  --color-watchlist: #f3c97b;
+  --color-watchlist-soft: rgba(243, 201, 123, 0.16);
+  --color-dropped: #b8a8a4;
+  --color-dropped-soft: rgba(184, 168, 164, 0.16);
   --color-fill: rgba(255, 255, 255, 0.06);
   --color-fill-hover: rgba(255, 255, 255, 0.11);
-  --color-separator: rgba(255, 255, 255, 0.15);
+  --color-glass: rgba(22, 22, 22, 0.74);
+  --color-glass-border: rgba(255, 255, 255, 0.15);
+  --color-separator: rgba(255, 255, 255, 0.13);
 
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft Yahei", sans-serif;
   --font-display: Georgia, "Songti SC", "STSong", serif;
   --font-mono: "SF Mono", Menlo, ui-monospace, monospace;
 
-  --type-page-title: 700 36px/44px var(--font-display);
-  --type-section: 600 21px/30px var(--font-body);
-  --type-body: 400 15px/24px var(--font-body);
+  --type-page-title: 700 32px/40px var(--font-display);
+  --type-detail-title: 700 clamp(26px, 2.5vw, 34px)/1.2 var(--font-display);
+  --type-detail-subtitle: 400 13px/1.4 var(--font-body);
+  --type-section: 600 19px/28px var(--font-body);
+  --type-body: 400 14.5px/23px var(--font-body);
+  --type-overview: 400 14px/1.68 var(--font-body);
   --type-meta: 400 13px/20px var(--font-body);
+  --type-tag: 400 12px/18px var(--font-body);
 
   --gutter: clamp(20px, 4.5vw, 64px);
   --radius: 6px;
   --radius-poster: 4px;
   --radius-lg: 16px;
-  --motion-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-pill: 999px;
+  --motion-fast: 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }

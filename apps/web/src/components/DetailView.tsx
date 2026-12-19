@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { Check, Heart, PenLine, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, Heart, PenLine, Plus, RefreshCw, Tag, Trash2, X } from "lucide-react";
 import {
   api,
   formatDateShort,
-  formatYear,
   STATUS_LABELS,
   tmdbImg,
   type LibraryStatus,
   type MediaDetailResponse,
 } from "../api";
+import { MediaMetaStrip, StatusCapsule } from "./MediaWidgets";
 import { NoteModal } from "./NoteModal";
 
 interface DetailViewProps {
@@ -16,6 +16,19 @@ interface DetailViewProps {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+function statusColorVar(status: LibraryStatus): string {
+  switch (status) {
+    case "watchlist":
+      return "var(--color-watchlist)";
+    case "watching":
+      return "var(--color-accent)";
+    case "watched":
+      return "var(--color-watched)";
+    case "dropped":
+      return "var(--color-dropped)";
+  }
+}
 
 export function DetailView({ mediaId }: DetailViewProps) {
   const [detail, setDetail] = useState<MediaDetailResponse | null>(null);
@@ -25,6 +38,24 @@ export function DetailView({ mediaId }: DetailViewProps) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
   const [tagInput, setTagInput] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  const showFeedback = useCallback((msg: string) => {
+    setFeedback(msg);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => setFeedback(""), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,6 +85,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
 
   const { media, library, genres, credits, tags, notes, watchEvents, seasons, progress } = detail;
   const isTv = media.mediaType === "tv";
+  const currentStatus: LibraryStatus = library?.status ?? "watchlist";
   const backdropUrl = tmdbImg(media.backdropPath || media.posterPath, "w1280");
   const posterUrl = tmdbImg(media.posterPath, "w500");
   const ambientUrl = tmdbImg(media.posterPath || media.backdropPath, "w185");
@@ -68,14 +100,42 @@ export function DetailView({ mediaId }: DetailViewProps) {
   const cast = credits.filter((c) => c.roleType === "cast").slice(0, 8);
   const displayCredits = [...directors.slice(0, 2), ...cast].slice(0, 8);
 
+  const showOriginal =
+    Boolean(media.originalTitle) &&
+    media.originalTitle!.trim().toLowerCase() !== media.title.trim().toLowerCase();
+
+  const meterNote =
+    currentStatus === "watched"
+      ? "全剧已看完"
+      : currentStatus === "dropped"
+        ? "已停追 · 保留当前进度"
+        : currentStatus === "watchlist"
+          ? "在想看清单中"
+          : progress?.nextEpisode
+            ? `正在追第 ${progress.nextEpisode.seasonNumber} 季`
+            : "在追中";
+
   async function handleStatusChange(next: LibraryStatus) {
+    if (next === currentStatus) return;
+    const prev = currentStatus;
     const updated = await api.patchLibrary(media.id, { status: next });
     setDetail(updated);
+    if (next === "watched") {
+      showFeedback(prev === "watchlist" ? "已标为已看 · 已自动移出想看" : "已标为已看");
+    } else if (next === "watching") {
+      showFeedback(prev === "dropped" ? "已恢复追剧" : "已标为在追 · 移出想看");
+    } else if (next === "dropped") {
+      showFeedback("已弃坑 · 当前进度已保留");
+    } else {
+      showFeedback("已加入想看清单");
+    }
   }
 
   async function handleLike() {
-    const updated = await api.patchLibrary(media.id, { liked: !library?.liked });
+    const nextLiked = !library?.liked;
+    const updated = await api.patchLibrary(media.id, { liked: nextLiked });
     setDetail(updated);
+    showFeedback(nextLiked ? "已标为喜欢" : "已取消喜欢");
   }
 
   async function handleRefresh() {
@@ -83,6 +143,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
     try {
       const updated = await api.refreshTmdb(media.id);
       setDetail(updated);
+      showFeedback("已从 TMDB 刷新元数据");
     } finally {
       setRefreshing(false);
     }
@@ -100,11 +161,13 @@ export function DetailView({ mediaId }: DetailViewProps) {
   async function handleMarkSeason(sNum: number) {
     const updated = await api.watch(media.id, { seasonNumber: sNum, all: true });
     setDetail(updated);
+    showFeedback(`第 ${sNum} 季已全部标为已看`);
   }
 
   async function handleRewatch() {
     const updated = await api.watch(media.id, {});
     setDetail(updated);
+    showFeedback("已记录重看");
   }
 
   async function handleDeleteEvent(eventId: number) {
@@ -142,85 +205,122 @@ export function DetailView({ mediaId }: DetailViewProps) {
         <div className="stage-scrim" />
 
         <div className="lead">
-          <h1 className="hero-title">{media.title}</h1>
-          <p style={{ color: "var(--color-text-secondary)", marginTop: 10 }}>
-            {formatYear(media.releaseDate)}
-            {isTv && media.seasonCount ? `　${media.seasonCount} 季` : ""}
-            {!isTv && media.runtimeMinutes ? `　${media.runtimeMinutes} 分钟` : ""}
-            {genres.length > 0 ? `　${genres.map((g) => g.name).join(" / ")}` : ""}
-            {media.voteAverage ? `　TMDB ${media.voteAverage.toFixed(1)}` : ""}
-          </p>
+          <div className="title-block">
+            <h1 className="detail-title">{media.title}</h1>
+            {showOriginal && <span className="detail-original">{media.originalTitle}</span>}
+          </div>
+
+          <MediaMetaStrip
+            mediaType={media.mediaType}
+            releaseDate={media.releaseDate}
+            runtimeMinutes={media.runtimeMinutes}
+            seasonCount={media.seasonCount}
+            episodeCount={total || media.episodeCount}
+            genres={genres.map((g) => g.name)}
+            voteAverage={media.voteAverage}
+          />
 
           {media.overview && <p className="detail-overview">{media.overview}</p>}
 
           {isTv && total > 0 && (
-            <div className="meter">
+            <div className="meter-row">
               <span
                 className="meter-bar"
-                style={{ "--pc": `${pct}%`, "--segs": segs } as CSSProperties}
+                style={
+                  {
+                    "--pc": `${pct}%`,
+                    "--segs": segs,
+                    "--meter-color": statusColorVar(currentStatus),
+                  } as CSSProperties
+                }
               />
               <span>
                 {done} / {total} 集
               </span>
+              <span className="meter-status-note">{meterNote}</span>
             </div>
           )}
 
-          <div className="actions-row">
-            <select
-              className="status-select"
-              aria-label="观看状态"
-              value={library?.status || "watchlist"}
-              onChange={(e) => void handleStatusChange(e.target.value as LibraryStatus)}
-            >
-              {(["watchlist", "watching", "watched", "dropped"] as const).map((st) => (
-                <option key={st} value={st}>
-                  {STATUS_LABELS[st]}
-                </option>
-              ))}
-            </select>
+          <div className="action-dock" role="toolbar" aria-label={isTv ? "剧集操作" : "电影操作"}>
+            <StatusCapsule
+              mediaType={media.mediaType}
+              status={currentStatus}
+              onChange={(st) => void handleStatusChange(st)}
+            />
 
             <button
               type="button"
-              className={`btn-glass ${library?.liked ? "liked" : ""}`}
+              className={`icon-btn like-btn ${library?.liked ? "active" : ""}`}
               onClick={() => void handleLike()}
+              aria-label={library?.liked ? "取消喜欢" : "喜欢"}
+              data-tip={library?.liked ? "已喜欢 · 点击取消" : "喜欢 · 独立于状态"}
             >
-              <Heart size={16} fill={library?.liked ? "currentColor" : "none"} />
-              <span>{library?.liked ? "已喜欢" : "喜欢"}</span>
+              <Heart size={17} fill={library?.liked ? "currentColor" : "none"} />
             </button>
 
-            <button type="button" className="btn-glass" onClick={() => setNoteOpen(true)}>
+            <span className="dock-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="icon-btn utility"
+              onClick={() => setNoteOpen(true)}
+              aria-label="写短评"
+              data-tip="写短评"
+            >
               <PenLine size={16} />
-              <span>写短评</span>
             </button>
 
             <button
               type="button"
-              className="btn-glass"
+              className={`icon-btn utility ${refreshing ? "spinning" : ""}`}
               disabled={refreshing}
               onClick={() => void handleRefresh()}
-              title="从 TMDB 刷新元数据与分集"
+              aria-label="刷新 TMDB 元数据"
+              data-tip={refreshing ? "正在刷新 TMDB..." : "刷新 TMDB 元数据"}
             >
               <RefreshCw size={15} />
-              <span>{refreshing ? "刷新中..." : "刷新 TMDB"}</span>
             </button>
+
+            <button
+              type="button"
+              className="icon-btn utility"
+              onClick={() => setTagOpen(true)}
+              aria-label="添加标签"
+              data-tip="添加自定义标签"
+            >
+              <Tag size={15} />
+            </button>
+
+            <span className={`dock-feedback ${feedback ? "show" : ""}`} aria-live="polite">
+              {feedback}
+            </span>
           </div>
 
-          <div className="tags-strip">
-            {tags.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => void handleRemoveTag(t.name)}
-                title="点击移除标签"
-              >
-                # {t.name}
-              </button>
-            ))}
-            <button type="button" onClick={() => setTagOpen(true)}>
-              <Plus size={14} />
-              <span>标签</span>
-            </button>
+          <div className="mobile-status-bar">
+            <span
+              className="mobile-status-dot"
+              style={{ background: statusColorVar(currentStatus) }}
+            />
+            <span>
+              {feedback || `当前状态：${STATUS_LABELS[currentStatus]}`}
+            </span>
           </div>
+
+          {tags.length > 0 && (
+            <div className="tags-strip">
+              {tags.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="tag-chip"
+                  onClick={() => void handleRemoveTag(t.name)}
+                  data-tip="点击移除标签"
+                >
+                  # {t.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {!isTv && posterUrl && (
@@ -253,11 +353,12 @@ export function DetailView({ mediaId }: DetailViewProps) {
                 {currentSeason.watchedCount < currentSeason.episodeCount && (
                   <button
                     type="button"
-                    className="accent"
+                    className="inline-icon-action"
                     onClick={() => void handleMarkSeason(currentSeason.seasonNumber)}
+                    aria-label="本季全标已看"
+                    data-tip="本季全标已看"
                   >
                     <Check size={15} />
-                    <span>本季全标已看</span>
                   </button>
                 )}
               </div>
@@ -291,8 +392,9 @@ export function DetailView({ mediaId }: DetailViewProps) {
                         className={`btn-circle ${ep.watched ? "done" : ""}`}
                         onClick={() => void handleToggleEpisode(ep.seasonNumber, ep.episodeNumber)}
                         aria-label={ep.watched ? `取消已看 ${ep.name}` : `标记已看 ${ep.name}`}
+                        data-tip={ep.watched ? "取消本集已看" : "打卡本集已看"}
                       >
-                        <Check size={18} />
+                        <Check size={17} />
                       </button>
                     </div>
                   );
@@ -305,9 +407,14 @@ export function DetailView({ mediaId }: DetailViewProps) {
                 <h2>观看记录</h2>
                 <small>{watchEvents.length} 次</small>
                 <span className="push" />
-                <button type="button" className="accent" onClick={() => void handleRewatch()}>
+                <button
+                  type="button"
+                  className="inline-icon-action"
+                  onClick={() => void handleRewatch()}
+                  aria-label="记录重看"
+                  data-tip="记录一次重看"
+                >
                   <Plus size={16} />
-                  <span>记录重看</span>
                 </button>
               </div>
               <div className="events-rail">
@@ -330,7 +437,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
                       <button
                         type="button"
                         onClick={() => void handleDeleteEvent(ev.id)}
-                        title="删除该条记录"
+                        data-tip="删除该条记录"
                         aria-label="删除该条记录"
                       >
                         <Trash2 size={14} />
@@ -380,9 +487,14 @@ export function DetailView({ mediaId }: DetailViewProps) {
             <h2>我的短评</h2>
             <small>{notes.length} 条</small>
             <span className="push" />
-            <button type="button" className="accent" onClick={() => setNoteOpen(true)}>
-              <PenLine size={16} />
-              <span>写短评</span>
+            <button
+              type="button"
+              className="inline-icon-action"
+              onClick={() => setNoteOpen(true)}
+              aria-label="写短评"
+              data-tip="写一条短评"
+            >
+              <PenLine size={15} />
             </button>
           </div>
 
@@ -409,7 +521,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
                         const res = await api.deleteNote(n.id);
                         setDetail(res.detail);
                       }}
-                      title="删除短评"
+                      data-tip="删除短评"
                       aria-label="删除短评"
                     >
                       <Trash2 size={14} />

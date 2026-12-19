@@ -2,8 +2,8 @@ export type MediaType = "movie" | "tv";
 export type LibraryStatus = "watchlist" | "watching" | "watched" | "dropped";
 
 export const STATUS_LABELS: Record<LibraryStatus, string> = {
-  watchlist: "愿望清单",
-  watching: "在看",
+  watchlist: "想看",
+  watching: "在追",
   watched: "已看",
   dropped: "弃坑",
 };
