@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { Check, ChevronRight, Heart } from "lucide-react";
 import {
   api,
@@ -7,15 +8,11 @@ import {
   type LibraryListItem,
   type LibraryListResponse,
 } from "../api";
+import { homeRoute, type HomeTabKey, type MediaFilterType } from "../router";
 
-interface HomeViewProps {
-  onOpenDetail: (id: number) => void;
-}
-
-type TabKey = "all" | "watching" | "watchlist" | "watched" | "dropped" | "liked";
 type SortKey = "recent" | "tmdb_rating" | "release_date" | "added";
 
-const TABS: Array<{ key: TabKey; label: string }> = [
+const TABS: Array<{ key: HomeTabKey; label: string }> = [
   { key: "all", label: "全部" },
   { key: "watching", label: "在追" },
   { key: "watchlist", label: "想看" },
@@ -39,57 +36,131 @@ function readSavedSort(): SortKey {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const PAGE_SIZE = 36;
+const MAX_CACHE_ENTRIES = 16;
 
-export function HomeView({ onOpenDetail }: HomeViewProps) {
-  const [spotlightList, setSpotlightList] = useState<LibraryListItem[]>([]);
-  const [spotIdx, setSpotIdx] = useState(0);
+interface HomeListSnapshot {
+  items: LibraryListItem[];
+  total: number;
+  counts: LibraryListResponse["counts"] | null;
+}
+
+// In-memory snapshots let back-navigation render full paginated height synchronously
+// so TanStack Router scroll restoration lands on the exact prior offset without jumping.
+const homeListCache = new Map<string, HomeListSnapshot>();
+let cachedSpotlight: { items: LibraryListItem[]; spotIdx: number } | null = null;
+
+function makeCacheKey(tab: HomeTabKey, type: MediaFilterType, sort: SortKey, q: string): string {
+  return `${tab}|${type}|${sort}|${q.trim()}`;
+}
+
+function writeListCache(key: string, snap: HomeListSnapshot) {
+  if (homeListCache.has(key)) {
+    homeListCache.delete(key);
+  }
+  homeListCache.set(key, snap);
+  if (homeListCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = homeListCache.keys().next().value;
+    if (oldest !== undefined) homeListCache.delete(oldest);
+  }
+}
+
+export function HomeView() {
+  const navigate = useNavigate();
+  const search = homeRoute.useSearch();
+
+  const tab: HomeTabKey = search.tab ?? "all";
+  const mediaType: MediaFilterType = search.type ?? "all";
+  const urlQuery = search.q ?? "";
+
+  const [sort, setSort] = useState<SortKey>(() => readSavedSort());
+  const [queryInput, setQueryInput] = useState(urlQuery);
+
+  const initialKey = makeCacheKey(tab, mediaType, sort, urlQuery);
+  const initialSnap = homeListCache.get(initialKey);
+
+  const [spotlightList, setSpotlightList] = useState<LibraryListItem[]>(
+    () => cachedSpotlight?.items ?? []
+  );
+  const [spotIdx, setSpotIdx] = useState(() => cachedSpotlight?.spotIdx ?? 0);
   const [advancing, setAdvancing] = useState(false);
 
-  const [tab, setTab] = useState<TabKey>("all");
-  const [mediaType, setMediaType] = useState<"all" | "movie" | "tv">("all");
-  const [sort, setSort] = useState<SortKey>(() => readSavedSort());
-  const [localQuery, setLocalQuery] = useState("");
-
-  const [items, setItems] = useState<LibraryListItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState<LibraryListResponse["counts"] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<LibraryListItem[]>(() => initialSnap?.items ?? []);
+  const [total, setTotal] = useState(() => initialSnap?.total ?? 0);
+  const [counts, setCounts] = useState<LibraryListResponse["counts"] | null>(
+    () => initialSnap?.counts ?? null
+  );
+  const [loading, setLoading] = useState(() => !initialSnap);
   const [loadingMore, setLoadingMore] = useState(false);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
 
+  const cacheKey = makeCacheKey(tab, mediaType, sort, urlQuery);
+
+  useEffect(() => {
+    setQueryInput(urlQuery);
+  }, [urlQuery]);
+
+  useEffect(() => {
+    if (queryInput.trim() === urlQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      const trimmed = queryInput.trim();
+      void navigate({
+        to: "/",
+        search: (prev) => ({ ...prev, q: trimmed || undefined }),
+        replace: true,
+        resetScroll: false,
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, urlQuery, navigate]);
+
   const loadSpotlight = useCallback(async () => {
     const watching = await api.listLibrary({ status: "watching", type: "tv", limit: 8 });
-    if (watching.items.length > 0) {
-      setSpotlightList(watching.items);
-      return;
-    }
-    const fallback = await api.listLibrary({ liked: true, limit: 6 });
-    setSpotlightList(fallback.items);
+    const nextList =
+      watching.items.length > 0
+        ? watching.items
+        : (await api.listLibrary({ liked: true, limit: 6 })).items;
+    setSpotlightList(nextList);
+    setSpotIdx((prev) => {
+      const clamped = prev < nextList.length ? prev : 0;
+      cachedSpotlight = { items: nextList, spotIdx: clamped };
+      return clamped;
+    });
   }, []);
 
-  const loadFirstPage = useCallback(async () => {
+  const loadList = useCallback(async () => {
     const seq = ++requestSeqRef.current;
-    setLoading(true);
+    const cached = homeListCache.get(cacheKey);
+    if (cached) {
+      setItems(cached.items);
+      setTotal(cached.total);
+      setCounts(cached.counts);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    const fetchLimit = Math.min(600, Math.max(PAGE_SIZE, cached?.items.length ?? PAGE_SIZE));
     try {
       const res = await api.listLibrary({
         status: tab === "liked" ? "all" : tab,
         liked: tab === "liked",
         type: mediaType,
         sort,
-        q: localQuery.trim() || undefined,
-        limit: PAGE_SIZE,
+        q: urlQuery.trim() || undefined,
+        limit: fetchLimit,
         offset: 0,
       });
       if (seq !== requestSeqRef.current) return;
       setItems(res.items);
       setTotal(res.total);
       setCounts(res.counts);
+      writeListCache(cacheKey, { items: res.items, total: res.total, counts: res.counts });
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [tab, mediaType, sort, localQuery]);
+  }, [cacheKey, tab, mediaType, sort, urlQuery]);
 
   const loadNextPage = useCallback(async () => {
     if (loading || loadingMore || items.length >= total) return;
@@ -101,7 +172,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
         liked: tab === "liked",
         type: mediaType,
         sort,
-        q: localQuery.trim() || undefined,
+        q: urlQuery.trim() || undefined,
         limit: PAGE_SIZE,
         offset: items.length,
       });
@@ -109,22 +180,24 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
       setItems((prev) => {
         const seen = new Set(prev.map((x) => x.id));
         const extra = res.items.filter((x) => !seen.has(x.id));
-        return [...prev, ...extra];
+        const merged = [...prev, ...extra];
+        writeListCache(cacheKey, { items: merged, total: res.total, counts: res.counts });
+        return merged;
       });
       setTotal(res.total);
       setCounts(res.counts);
     } finally {
       if (seq === requestSeqRef.current) setLoadingMore(false);
     }
-  }, [loading, loadingMore, items.length, total, tab, mediaType, sort, localQuery]);
+  }, [loading, loadingMore, items.length, total, cacheKey, tab, mediaType, sort, urlQuery]);
 
   useEffect(() => {
     void loadSpotlight();
   }, [loadSpotlight]);
 
   useEffect(() => {
-    void loadFirstPage();
-  }, [loadFirstPage]);
+    void loadList();
+  }, [loadList]);
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -141,12 +214,41 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
     return () => observer.disconnect();
   }, [items.length, total, loadNextPage]);
 
+  function openDetail(id: number) {
+    void navigate({ to: "/media/$mediaId", params: { mediaId: String(id) } });
+  }
+
+  function handleTabChange(nextTab: HomeTabKey) {
+    if (nextTab === tab) return;
+    void navigate({
+      to: "/",
+      search: (prev) => ({ ...prev, tab: nextTab === "all" ? undefined : nextTab }),
+      resetScroll: false,
+    });
+  }
+
+  function handleMediaTypeChange(nextType: MediaFilterType) {
+    void navigate({
+      to: "/",
+      search: (prev) => ({ ...prev, type: nextType === "all" ? undefined : nextType }),
+      replace: true,
+      resetScroll: false,
+    });
+  }
+
   function handleSortChange(nextSort: SortKey) {
     setSort(nextSort);
     try {
       window.localStorage.setItem(SORT_STORAGE_KEY, nextSort);
     } catch {
       // Ignore storage access errors
+    }
+  }
+
+  function handlePickSpot(idx: number) {
+    setSpotIdx(idx);
+    if (cachedSpotlight) {
+      cachedSpotlight = { ...cachedSpotlight, spotIdx: idx };
     }
   }
 
@@ -157,7 +259,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
     setAdvancing(true);
     try {
       await api.watch(item.id, { next: true });
-      await Promise.all([loadSpotlight(), loadFirstPage()]);
+      await Promise.all([loadSpotlight(), loadList()]);
     } finally {
       setAdvancing(false);
     }
@@ -165,11 +267,18 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
 
   async function handleToggleLike(item: LibraryListItem) {
     const nextLiked = !item.liked;
-    setSpotlightList((prev) => prev.map((x) => (x.id === item.id ? { ...x, liked: nextLiked } : x)));
-    setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, liked: nextLiked } : x)));
-    setCounts((prev) =>
-      prev ? { ...prev, liked: prev.liked + (nextLiked ? 1 : -1) } : prev
-    );
+    setSpotlightList((prev) => {
+      const next = prev.map((x) => (x.id === item.id ? { ...x, liked: nextLiked } : x));
+      cachedSpotlight = { items: next, spotIdx };
+      return next;
+    });
+    const nextCounts = counts ? { ...counts, liked: counts.liked + (nextLiked ? 1 : -1) } : counts;
+    setCounts(nextCounts);
+    setItems((prev) => {
+      const next = prev.map((x) => (x.id === item.id ? { ...x, liked: nextLiked } : x));
+      writeListCache(cacheKey, { items: next, total, counts: nextCounts });
+      return next;
+    });
     await api.patchLibrary(item.id, { liked: nextLiked });
   }
 
@@ -198,7 +307,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
             <button
               type="button"
               className="hero-title-btn"
-              onClick={() => onOpenDetail(spot.id)}
+              onClick={() => openDetail(spot.id)}
             >
               <h1 className="hero-title">{spot.title}</h1>
             </button>
@@ -257,7 +366,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => onOpenDetail(spot.id)}
+                  onClick={() => openDetail(spot.id)}
                 >
                   <span>查看详情</span>
                   <ChevronRight size={16} />
@@ -274,7 +383,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
                 <Heart size={18} fill={spot.liked ? "currentColor" : "none"} />
               </button>
 
-              <button type="button" className="btn-more" onClick={() => onOpenDetail(spot.id)}>
+              <button type="button" className="btn-more" onClick={() => openDetail(spot.id)}>
                 <span>详情</span>
                 <ChevronRight size={15} />
               </button>
@@ -290,7 +399,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
                     key={item.id}
                     type="button"
                     className={`reel-item ${idx === spotIdx ? "picked" : ""}`}
-                    onClick={() => setSpotIdx(idx)}
+                    onClick={() => handlePickSpot(idx)}
                     title={item.title}
                   >
                     {thumb && <img src={thumb} alt={item.title} loading="lazy" />}
@@ -312,7 +421,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
                 key={t.key}
                 type="button"
                 className={`tab-btn ${tab === t.key ? "active" : ""}`}
-                onClick={() => setTab(t.key)}
+                onClick={() => handleTabChange(t.key)}
               >
                 <span>{t.label}</span>
                 {count !== undefined && <span className="tab-count">{count}</span>}
@@ -327,14 +436,14 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
               type="search"
               className="local-filter-input"
               placeholder="筛选库内片名..."
-              value={localQuery}
-              onChange={(e) => setLocalQuery(e.target.value)}
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
             />
             <select
               className="compact-select"
               aria-label="筛选电影或剧集"
               value={mediaType}
-              onChange={(e) => setMediaType(e.target.value as "all" | "movie" | "tv")}
+              onChange={(e) => handleMediaTypeChange(e.target.value as MediaFilterType)}
             >
               <option value="all">全部类型</option>
               <option value="movie">电影</option>
@@ -374,7 +483,7 @@ export function HomeView({ onOpenDetail }: HomeViewProps) {
                     <button
                       type="button"
                       className="poster-card-btn"
-                      onClick={() => onOpenDetail(item.id)}
+                      onClick={() => openDetail(item.id)}
                     >
                       <div className="poster-img-wrap">
                         {posterUrl ? (

@@ -1,21 +1,24 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { api, formatDateShort, type DiaryNote } from "../api";
 
-interface DiaryViewProps {
-  onOpenDetail: (id: number) => void;
-}
-
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function DiaryView({ onOpenDetail }: DiaryViewProps) {
-  const [notes, setNotes] = useState<DiaryNote[]>([]);
-  const [loading, setLoading] = useState(true);
+let cachedDiaryNotes: DiaryNote[] | null = null;
+
+export function DiaryView() {
+  const navigate = useNavigate();
+  const [notes, setNotes] = useState<DiaryNote[]>(() => cachedDiaryNotes ?? []);
+  const [loading, setLoading] = useState(() => cachedDiaryNotes === null);
 
   useEffect(() => {
     api
       .listNotes()
-      .then((res) => setNotes(res.notes))
+      .then((res) => {
+        cachedDiaryNotes = res.notes;
+        setNotes(res.notes);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -34,7 +37,9 @@ export function DiaryView({ onOpenDetail }: DiaryViewProps) {
                 type="button"
                 className="accent"
                 style={{ marginBottom: 6 }}
-                onClick={() => onOpenDetail(n.mediaId)}
+                onClick={() =>
+                  void navigate({ to: "/media/$mediaId", params: { mediaId: String(n.mediaId) } })
+                }
               >
                 <span>{n.title}</span>
                 <ChevronRight size={14} />

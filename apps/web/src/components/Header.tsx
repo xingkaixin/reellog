@@ -1,44 +1,55 @@
+import { useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, LogOut, Search, X } from "lucide-react";
 
-export type RouteView =
-  | { kind: "home" }
-  | { kind: "search" }
-  | { kind: "diary" }
-  | { kind: "detail"; id: number };
-
 interface HeaderProps {
-  route: RouteView;
   syncedCount: number;
   authRequired: boolean;
-  onNavigate: (next: RouteView) => void;
-  onBack: () => void;
   onLogout: () => void;
 }
 
 const APERTURE_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
 
-export function Header({
-  route,
-  syncedCount,
-  authRequired,
-  onNavigate,
-  onBack,
-  onLogout,
-}: HeaderProps) {
-  const isOverlay = route.kind === "home" || route.kind === "detail";
+export function Header({ syncedCount, authRequired, onLogout }: HeaderProps) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+
+  const isHome = pathname === "/";
+  const isDiary = pathname === "/diary";
+  const isSearch = pathname === "/search";
+  const isDetail = pathname.startsWith("/media/");
+  const isOverlay = isHome || isDetail;
+
+  function handleBack() {
+    if (canGoBack) {
+      router.history.back();
+    } else {
+      void navigate({ to: "/", search: {} });
+    }
+  }
 
   return (
     <header className={`site-header ${isOverlay ? "overlay" : ""}`}>
-      {route.kind === "detail" && (
-        <button type="button" onClick={onBack} aria-label="返回" title="返回">
+      {isDetail && (
+        <button type="button" onClick={handleBack} aria-label="返回" title="返回">
           <ArrowLeft size={20} />
         </button>
       )}
 
-      <button type="button" className="logo-btn" onClick={() => onNavigate({ kind: "home" })}>
+      <button
+        type="button"
+        className="logo-btn"
+        onClick={() => void navigate({ to: "/", search: {} })}
+      >
         <svg viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
           {APERTURE_ANGLES.map((deg) => (
-            <path key={deg} fill="currentColor" transform={`rotate(${deg} 20 20)`} d="M17 1h7l-3 12h-4z" />
+            <path
+              key={deg}
+              fill="currentColor"
+              transform={`rotate(${deg} 20 20)`}
+              d="M17 1h7l-3 12h-4z"
+            />
           ))}
         </svg>
         <span>ReelLog</span>
@@ -46,15 +57,15 @@ export function Header({
 
       <button
         type="button"
-        className={`nav-link ${route.kind === "home" ? "active" : ""}`}
-        onClick={() => onNavigate({ kind: "home" })}
+        className={`nav-link ${isHome ? "active" : ""}`}
+        onClick={() => void navigate({ to: "/", search: {} })}
       >
         我的片库
       </button>
       <button
         type="button"
-        className={`nav-link ${route.kind === "diary" ? "active" : ""}`}
-        onClick={() => onNavigate({ kind: "diary" })}
+        className={`nav-link ${isDiary ? "active" : ""}`}
+        onClick={() => void navigate({ to: "/diary" })}
       >
         观影手记
       </button>
@@ -66,13 +77,17 @@ export function Header({
         <span>TMDB 已同步 {syncedCount}</span>
       </span>
 
-      {route.kind === "search" ? (
-        <button type="button" className="find-btn" onClick={onBack} aria-label="关闭搜索">
+      {isSearch ? (
+        <button type="button" className="find-btn" onClick={handleBack} aria-label="关闭搜索">
           <X size={19} />
           <span>关闭</span>
         </button>
       ) : (
-        <button type="button" className="find-btn" onClick={() => onNavigate({ kind: "search" })}>
+        <button
+          type="button"
+          className="find-btn"
+          onClick={() => void navigate({ to: "/search", search: {} })}
+        >
           <Search size={18} />
           <span>搜片</span>
         </button>

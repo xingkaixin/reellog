@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, Heart, PenLine, Search, X } from "lucide-react";
 import {
   api,
@@ -9,26 +10,64 @@ import {
   type TmdbPreviewDetail,
   type TmdbSearchResult,
 } from "../api";
+import { searchRoute, type MediaFilterType } from "../router";
 import { MediaMetaStrip, StatusCapsule, TmdbRatingBadge } from "./MediaWidgets";
 import { NoteModal } from "./NoteModal";
 
-interface SearchViewProps {
-  onOpenDetail: (id: number) => void;
+interface SearchSnapshot {
+  results: TmdbSearchResult[];
+  selected: TmdbSearchResult | null;
+  preview: TmdbPreviewDetail | null;
 }
 
-export function SearchView({ onOpenDetail }: SearchViewProps) {
-  const [query, setQuery] = useState("");
-  const [searchType, setSearchType] = useState<"all" | "movie" | "tv">("all");
-  const [results, setResults] = useState<TmdbSearchResult[]>([]);
+const searchCache = new Map<string, SearchSnapshot>();
+
+function makeSearchKey(q: string, type: MediaFilterType): string {
+  return `${q.trim()}|${type}`;
+}
+
+export function SearchView() {
+  const navigate = useNavigate();
+  const search = searchRoute.useSearch();
+
+  const urlQuery = search.q ?? "";
+  const searchType: MediaFilterType = search.type ?? "all";
+  const cacheKey = makeSearchKey(urlQuery, searchType);
+  const initialSnap = urlQuery.trim() ? searchCache.get(cacheKey) : undefined;
+
+  const [queryInput, setQueryInput] = useState(urlQuery);
+  const [results, setResults] = useState<TmdbSearchResult[]>(() => initialSnap?.results ?? []);
   const [searching, setSearching] = useState(false);
-  const [selected, setSelected] = useState<TmdbSearchResult | null>(null);
-  const [preview, setPreview] = useState<TmdbPreviewDetail | null>(null);
+  const [selected, setSelected] = useState<TmdbSearchResult | null>(
+    () => initialSnap?.selected ?? null
+  );
+  const [preview, setPreview] = useState<TmdbPreviewDetail | null>(
+    () => initialSnap?.preview ?? null
+  );
   const [saving, setSaving] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const trimmed = query.trim();
+    setQueryInput(urlQuery);
+  }, [urlQuery]);
+
+  useEffect(() => {
+    if (queryInput.trim() === urlQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      const trimmed = queryInput.trim();
+      void navigate({
+        to: "/search",
+        search: (prev) => ({ ...prev, q: trimmed || undefined }),
+        replace: true,
+        resetScroll: false,
+      });
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, urlQuery, navigate]);
+
+  useEffect(() => {
+    const trimmed = urlQuery.trim();
     if (!trimmed) {
       setResults([]);
       setSelected(null);
@@ -37,21 +76,46 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
       return;
     }
 
-    const timer = setTimeout(() => {
-      setSearching(true);
+    const cached = searchCache.get(cacheKey);
+    if (cached) {
+      setResults(cached.results);
+      setSelected(cached.selected);
+      setPreview(cached.preview);
       setError(null);
-      api
-        .searchTmdb(trimmed, searchType)
-        .then((res) => {
-          setResults(res.results);
-          setSelected(res.results[0] ?? null);
-        })
-        .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-        .finally(() => setSearching(false));
-    }, 320);
+    }
 
-    return () => clearTimeout(timer);
-  }, [query, searchType]);
+    let cancelled = false;
+    setSearching(!cached);
+    setError(null);
+    api
+      .searchTmdb(trimmed, searchType)
+      .then((res) => {
+        if (cancelled) return;
+        setResults(res.results);
+        setSelected((prev) => {
+          const kept =
+            prev &&
+            res.results.find((r) => r.tmdbId === prev.tmdbId && r.mediaType === prev.mediaType);
+          const nextSelected = kept ?? res.results[0] ?? null;
+          searchCache.set(cacheKey, {
+            results: res.results,
+            selected: nextSelected,
+            preview: kept ? (cached?.preview ?? null) : null,
+          });
+          return nextSelected;
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [urlQuery, searchType, cacheKey]);
 
   useEffect(() => {
     if (!selected) {
@@ -62,7 +126,12 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
     api
       .previewTmdb(selected.mediaType, selected.tmdbId)
       .then((detail) => {
-        if (!cancelled) setPreview(detail);
+        if (cancelled) return;
+        setPreview(detail);
+        const cur = searchCache.get(cacheKey);
+        if (cur) {
+          searchCache.set(cacheKey, { ...cur, selected, preview: detail });
+        }
       })
       .catch(() => {
         if (!cancelled) setPreview(null);
@@ -70,7 +139,24 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [selected?.mediaType, selected?.tmdbId]);
+  }, [selected?.mediaType, selected?.tmdbId, cacheKey]);
+
+  function handleTypeChange(nextType: MediaFilterType) {
+    void navigate({
+      to: "/search",
+      search: (prev) => ({ ...prev, type: nextType === "all" ? undefined : nextType }),
+      replace: true,
+      resetScroll: false,
+    });
+  }
+
+  function handleSelect(item: TmdbSearchResult) {
+    setSelected(item);
+    const cur = searchCache.get(cacheKey);
+    if (cur) {
+      searchCache.set(cacheKey, { ...cur, selected: item });
+    }
+  }
 
   async function saveAction(payload: { status?: LibraryStatus; liked?: boolean; note?: string }) {
     if (!selected || saving) return;
@@ -81,19 +167,30 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
       const nextLiked = detail.library?.liked ?? false;
       const localId = detail.media.id;
 
-      setResults((prev) =>
-        prev.map((r) =>
-          r.tmdbId === selected.tmdbId && r.mediaType === selected.mediaType
-            ? { ...r, inLibrary: true, localId, status: nextStatus, liked: nextLiked }
-            : r
-        )
+      const nextResults = results.map((r) =>
+        r.tmdbId === selected.tmdbId && r.mediaType === selected.mediaType
+          ? { ...r, inLibrary: true, localId, status: nextStatus, liked: nextLiked }
+          : r
       );
-      setSelected((prev) =>
-        prev ? { ...prev, inLibrary: true, localId, status: nextStatus, liked: nextLiked } : prev
-      );
-      setPreview((prev) =>
-        prev ? { ...prev, inLibrary: true, localId, status: nextStatus, liked: nextLiked } : prev
-      );
+      const nextSelected = {
+        ...selected,
+        inLibrary: true,
+        localId,
+        status: nextStatus,
+        liked: nextLiked,
+      };
+      const nextPreview = preview
+        ? { ...preview, inLibrary: true, localId, status: nextStatus, liked: nextLiked }
+        : null;
+
+      setResults(nextResults);
+      setSelected(nextSelected);
+      setPreview(nextPreview);
+      searchCache.set(cacheKey, {
+        results: nextResults,
+        selected: nextSelected,
+        preview: nextPreview,
+      });
     } finally {
       setSaving(false);
     }
@@ -108,17 +205,25 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
         <Search size={28} />
         <input
           type="text"
-          autoFocus
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          autoFocus={!urlQuery}
+          value={queryInput}
+          onChange={(e) => setQueryInput(e.target.value)}
           placeholder="输入电影或剧集名，实时检索 TMDB..."
           aria-label="搜索 TMDB"
         />
-        {query && (
+        {queryInput && (
           <button
             type="button"
             className="btn-circle sm"
-            onClick={() => setQuery("")}
+            onClick={() => {
+              setQueryInput("");
+              void navigate({
+                to: "/search",
+                search: (prev) => ({ ...prev, q: undefined }),
+                replace: true,
+                resetScroll: false,
+              });
+            }}
             aria-label="清空"
           >
             <X size={16} />
@@ -139,7 +244,7 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
             key={k}
             type="button"
             className={`tab-btn ${searchType === k ? "active" : ""}`}
-            onClick={() => setSearchType(k)}
+            onClick={() => handleTypeChange(k)}
           >
             {label}
           </button>
@@ -150,7 +255,7 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
 
       {error && <div className="empty-state">{error}</div>}
 
-      {!query.trim() ? (
+      {!urlQuery.trim() && !queryInput.trim() ? (
         <div className="empty-state">输入片名、剧名或英文原名，即可直接从 TMDB 预览并按需加入资料库。</div>
       ) : searching && results.length === 0 ? (
         <div className="empty-state">正在搜索 TMDB...</div>
@@ -168,7 +273,7 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
                   key={`${item.mediaType}-${item.tmdbId}`}
                   type="button"
                   className={`match-row ${isSelected ? "selected" : ""}`}
-                  onClick={() => setSelected(item)}
+                  onClick={() => handleSelect(item)}
                 >
                   <div className="match-poster">
                     {poster ? (
@@ -260,7 +365,12 @@ export function SearchView({ onOpenDetail }: SearchViewProps) {
                     type="button"
                     className="btn-more"
                     style={{ paddingLeft: 0, marginTop: 8 }}
-                    onClick={() => onOpenDetail(active.localId!)}
+                    onClick={() =>
+                      void navigate({
+                        to: "/media/$mediaId",
+                        params: { mediaId: String(active.localId!) },
+                      })
+                    }
                   >
                     <span>打开片库详情</span>
                     <ChevronRight size={15} />
