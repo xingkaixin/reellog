@@ -1,11 +1,12 @@
 export type MediaType = "movie" | "tv";
-export type LibraryStatus = "watchlist" | "watching" | "watched" | "dropped";
+export type LibraryStatus = "none" | "watchlist" | "watching" | "watched" | "dropped";
 
 export const STATUS_LABELS: Record<LibraryStatus, string> = {
+  none: "未标记",
   watchlist: "想看",
   watching: "在追",
   watched: "已看",
-  dropped: "弃坑",
+  dropped: "已停追",
 };
 
 export function tmdbImg(path: string | null | undefined, size: "w185" | "w300" | "w342" | "w500" | "w780" | "w1280" = "w342") {
@@ -65,6 +66,8 @@ export interface LibraryListResponse {
   total: number;
   counts: {
     all: number;
+    movie: number;
+    tv: number;
     watching: number;
     watchlist: number;
     watched: number;
@@ -241,14 +244,14 @@ export const api = {
   upsertFromTmdb: (
     mediaType: MediaType,
     tmdbId: number,
-    body: { status?: LibraryStatus; liked?: boolean; note?: string }
+    body: { status?: LibraryStatus | null; liked?: boolean; note?: string }
   ) =>
     req<MediaDetailResponse>(`/api/v1/library/tmdb/${mediaType}/${tmdbId}`, {
       method: "PUT",
       body: JSON.stringify(body),
     }),
 
-  patchLibrary: (id: number, body: { status?: LibraryStatus; liked?: boolean }) =>
+  patchLibrary: (id: number, body: { status?: LibraryStatus | null; liked?: boolean }) =>
     req<MediaDetailResponse>(`/api/v1/library/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),

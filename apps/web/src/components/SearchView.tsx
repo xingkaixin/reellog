@@ -158,29 +158,30 @@ export function SearchView() {
     }
   }
 
-  async function saveAction(payload: { status?: LibraryStatus; liked?: boolean; note?: string }) {
+  async function saveAction(payload: { status?: LibraryStatus | null; liked?: boolean; note?: string }) {
     if (!selected || saving) return;
     setSaving(true);
     try {
       const detail = await api.upsertFromTmdb(selected.mediaType, selected.tmdbId, payload);
+      const inLibrary = Boolean(detail.library);
       const nextStatus = detail.library?.status ?? null;
       const nextLiked = detail.library?.liked ?? false;
       const localId = detail.media.id;
 
       const nextResults = results.map((r) =>
         r.tmdbId === selected.tmdbId && r.mediaType === selected.mediaType
-          ? { ...r, inLibrary: true, localId, status: nextStatus, liked: nextLiked }
+          ? { ...r, inLibrary, localId, status: nextStatus, liked: nextLiked }
           : r
       );
       const nextSelected = {
         ...selected,
-        inLibrary: true,
+        inLibrary,
         localId,
         status: nextStatus,
         liked: nextLiked,
       };
       const nextPreview = preview
-        ? { ...preview, inLibrary: true, localId, status: nextStatus, liked: nextLiked }
+        ? { ...preview, inLibrary, localId, status: nextStatus, liked: nextLiked }
         : null;
 
       setResults(nextResults);
@@ -294,7 +295,11 @@ export function SearchView() {
                     </div>
                   </div>
                   <small className={item.inLibrary ? "owned" : ""}>
-                    {item.inLibrary && item.status ? `已收录 · ${STATUS_LABELS[item.status]}` : "未收录"}
+                    {item.inLibrary
+                      ? item.status && item.status !== "none" && item.status !== "dropped"
+                        ? `已收录 · ${STATUS_LABELS[item.status]}`
+                        : "已收录"
+                      : "未收录"}
                   </small>
                 </button>
               );
@@ -309,8 +314,10 @@ export function SearchView() {
               <div className="preview-stage-scrim" />
               <div className="preview-content">
                 <small className={active.inLibrary ? "owned" : ""}>
-                  {active.inLibrary && active.status
-                    ? `已收录 · ${STATUS_LABELS[active.status]}`
+                  {active.inLibrary
+                    ? active.status && active.status !== "none" && active.status !== "dropped"
+                      ? `已收录 · ${STATUS_LABELS[active.status]}`
+                      : "已收录"
                     : "TMDB 实时预览 · 尚未写入本地库"}
                 </small>
                 <h2 className="preview-title">{active.title}</h2>

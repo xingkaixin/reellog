@@ -15,31 +15,46 @@ import { HomeView } from "./components/HomeView";
 import { LoginView } from "./components/LoginView";
 import { SearchView } from "./components/SearchView";
 
-export type HomeTabKey = "all" | "watching" | "watchlist" | "watched" | "dropped" | "liked";
 export type MediaFilterType = "all" | "movie" | "tv";
+export type HomeStatusFilter = "watching" | "watchlist" | "watched";
 
 export interface HomeSearch {
-  tab?: HomeTabKey;
-  type?: MediaFilterType;
+  type?: "movie" | "tv";
+  status?: HomeStatusFilter;
+  liked?: boolean;
   q?: string;
 }
 
 export interface SearchPageSearch {
   q?: string;
-  type?: MediaFilterType;
+  type?: "movie" | "tv";
 }
 
-const VALID_TABS = new Set<HomeTabKey>(["all", "watching", "watchlist", "watched", "dropped", "liked"]);
 const VALID_TYPES = new Set<MediaFilterType>(["all", "movie", "tv"]);
+const VALID_STATUS_FILTERS = new Set<HomeStatusFilter>(["watching", "watchlist", "watched"]);
 
 function validateHomeSearch(search: Record<string, unknown>): HomeSearch {
-  const rawTab = typeof search.tab === "string" ? (search.tab as HomeTabKey) : undefined;
   const rawType = typeof search.type === "string" ? (search.type as MediaFilterType) : undefined;
+  const rawStatus =
+    typeof search.status === "string" ? (search.status as HomeStatusFilter) : undefined;
+  const rawLiked = search.liked === true || search.liked === "1" || search.liked === "true";
   const rawQ = typeof search.q === "string" ? search.q : undefined;
+  const legacyTab = typeof search.tab === "string" ? search.tab : undefined;
 
   const out: HomeSearch = {};
-  if (rawTab && VALID_TABS.has(rawTab) && rawTab !== "all") out.tab = rawTab;
-  if (rawType && VALID_TYPES.has(rawType) && rawType !== "all") out.type = rawType;
+  if (rawType === "movie" || rawType === "tv") out.type = rawType;
+
+  const resolvedStatus =
+    rawStatus && VALID_STATUS_FILTERS.has(rawStatus)
+      ? rawStatus
+      : legacyTab && VALID_STATUS_FILTERS.has(legacyTab as HomeStatusFilter)
+        ? (legacyTab as HomeStatusFilter)
+        : undefined;
+  if (resolvedStatus && !(out.type === "movie" && resolvedStatus === "watching")) {
+    out.status = resolvedStatus;
+  }
+
+  if (rawLiked || legacyTab === "liked") out.liked = true;
   if (rawQ && rawQ.trim()) out.q = rawQ;
   return out;
 }
@@ -50,7 +65,7 @@ function validateSearchPageSearch(search: Record<string, unknown>): SearchPageSe
 
   const out: SearchPageSearch = {};
   if (rawQ && rawQ.trim()) out.q = rawQ;
-  if (rawType && VALID_TYPES.has(rawType) && rawType !== "all") out.type = rawType;
+  if (rawType === "movie" || rawType === "tv") out.type = rawType;
   return out;
 }
 

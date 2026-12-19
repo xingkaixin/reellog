@@ -462,10 +462,77 @@ small {
   display: flex;
   align-items: center;
   gap: 28px;
-  min-height: 74px;
+  min-height: 64px;
   color: var(--color-text-muted);
   font-size: 16px;
   flex-wrap: wrap;
+}
+
+.sub-filters-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 2px 0 22px;
+}
+
+.sub-filter-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--color-separator);
+  margin: 0 4px;
+}
+
+.filter-chip {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  background: var(--color-fill);
+  border: 1px solid transparent;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  gap: 6px;
+}
+
+@media (hover: hover) {
+  .filter-chip:hover {
+    color: var(--color-text);
+    background: var(--color-fill-hover);
+  }
+}
+
+.chip-count {
+  font: 400 11.5px/1 var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.filter-chip[data-filter="watching"].active {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: rgba(255, 112, 75, 0.34);
+}
+
+.filter-chip[data-filter="watchlist"].active {
+  color: var(--color-watchlist);
+  background: var(--color-watchlist-soft);
+  border-color: rgba(243, 201, 123, 0.34);
+}
+
+.filter-chip[data-filter="watched"].active {
+  color: var(--color-watched);
+  background: var(--color-watched-soft);
+  border-color: rgba(150, 212, 173, 0.34);
+}
+
+.filter-chip[data-filter="liked"].active {
+  color: var(--color-like);
+  background: var(--color-like-soft);
+  border-color: rgba(255, 113, 88, 0.38);
+}
+
+.filter-chip.active .chip-count {
+  color: currentColor;
+  opacity: 0.85;
 }
 
 .tab-btn {

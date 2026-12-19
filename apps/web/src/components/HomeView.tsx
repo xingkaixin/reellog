@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { Check, ChevronRight, Heart } from "lucide-react";
+
+import { Bookmark, Check, ChevronRight, Heart, Play } from "lucide-react";
 import {
   api,
   formatYear,
@@ -8,17 +8,14 @@ import {
   type LibraryListItem,
   type LibraryListResponse,
 } from "../api";
-import { homeRoute, type HomeTabKey, type MediaFilterType } from "../router";
+import { homeRoute, type HomeStatusFilter, type MediaFilterType } from "../router";
 
 type SortKey = "recent" | "tmdb_rating" | "release_date" | "added";
 
-const TABS: Array<{ key: HomeTabKey; label: string }> = [
+const MEDIA_TABS: Array<{ key: MediaFilterType; label: string }> = [
   { key: "all", label: "全部" },
-  { key: "watching", label: "在追" },
-  { key: "watchlist", label: "想看" },
-  { key: "watched", label: "已看" },
-  { key: "dropped", label: "弃坑" },
-  { key: "liked", label: "喜欢" },
+  { key: "movie", label: "电影" },
+  { key: "tv", label: "剧集" },
 ];
 
 const SORT_STORAGE_KEY = "reellog.library.sort";
@@ -49,8 +46,14 @@ interface HomeListSnapshot {
 const homeListCache = new Map<string, HomeListSnapshot>();
 let cachedSpotlight: { items: LibraryListItem[]; spotIdx: number } | null = null;
 
-function makeCacheKey(tab: HomeTabKey, type: MediaFilterType, sort: SortKey, q: string): string {
-  return `${tab}|${type}|${sort}|${q.trim()}`;
+function makeCacheKey(
+  type: MediaFilterType,
+  status: HomeStatusFilter | undefined,
+  liked: boolean,
+  sort: SortKey,
+  q: string
+): string {
+  return `${type}|${status ?? "all"}|${liked ? "1" : "0"}|${sort}|${q.trim()}`;
 }
 
 function writeListCache(key: string, snap: HomeListSnapshot) {
@@ -65,17 +68,19 @@ function writeListCache(key: string, snap: HomeListSnapshot) {
 }
 
 export function HomeView() {
-  const navigate = useNavigate();
+  const navigate = homeRoute.useNavigate();
   const search = homeRoute.useSearch();
 
-  const tab: HomeTabKey = search.tab ?? "all";
   const mediaType: MediaFilterType = search.type ?? "all";
+  const statusFilter: HomeStatusFilter | undefined =
+    mediaType === "movie" && search.status === "watching" ? undefined : search.status;
+  const likedOnly = Boolean(search.liked);
   const urlQuery = search.q ?? "";
 
   const [sort, setSort] = useState<SortKey>(() => readSavedSort());
   const [queryInput, setQueryInput] = useState(urlQuery);
 
-  const initialKey = makeCacheKey(tab, mediaType, sort, urlQuery);
+  const initialKey = makeCacheKey(mediaType, statusFilter, likedOnly, sort, urlQuery);
   const initialSnap = homeListCache.get(initialKey);
 
   const [spotlightList, setSpotlightList] = useState<LibraryListItem[]>(
@@ -95,7 +100,7 @@ export function HomeView() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
 
-  const cacheKey = makeCacheKey(tab, mediaType, sort, urlQuery);
+  const cacheKey = makeCacheKey(mediaType, statusFilter, likedOnly, sort, urlQuery);
 
   useEffect(() => {
     setQueryInput(urlQuery);
@@ -107,13 +112,13 @@ export function HomeView() {
       const trimmed = queryInput.trim();
       void navigate({
         to: "/",
-        search: (prev) => ({ ...prev, q: trimmed || undefined }),
+        search: { ...search, q: trimmed || undefined },
         replace: true,
         resetScroll: false,
       });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [queryInput, urlQuery, navigate]);
+  }, [queryInput, urlQuery, search, navigate]);
 
   const loadSpotlight = useCallback(async () => {
     const watching = await api.listLibrary({ status: "watching", type: "tv", limit: 8 });
@@ -144,8 +149,8 @@ export function HomeView() {
     const fetchLimit = Math.min(600, Math.max(PAGE_SIZE, cached?.items.length ?? PAGE_SIZE));
     try {
       const res = await api.listLibrary({
-        status: tab === "liked" ? "all" : tab,
-        liked: tab === "liked",
+        status: statusFilter ?? "all",
+        liked: likedOnly,
         type: mediaType,
         sort,
         q: urlQuery.trim() || undefined,
@@ -160,7 +165,7 @@ export function HomeView() {
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [cacheKey, tab, mediaType, sort, urlQuery]);
+  }, [cacheKey, mediaType, statusFilter, likedOnly, sort, urlQuery]);
 
   const loadNextPage = useCallback(async () => {
     if (loading || loadingMore || items.length >= total) return;
@@ -168,8 +173,8 @@ export function HomeView() {
     setLoadingMore(true);
     try {
       const res = await api.listLibrary({
-        status: tab === "liked" ? "all" : tab,
-        liked: tab === "liked",
+        status: statusFilter ?? "all",
+        liked: likedOnly,
         type: mediaType,
         sort,
         q: urlQuery.trim() || undefined,
@@ -189,7 +194,7 @@ export function HomeView() {
     } finally {
       if (seq === requestSeqRef.current) setLoadingMore(false);
     }
-  }, [loading, loadingMore, items.length, total, cacheKey, tab, mediaType, sort, urlQuery]);
+  }, [loading, loadingMore, items.length, total, cacheKey, mediaType, statusFilter, likedOnly, sort, urlQuery]);
 
   useEffect(() => {
     void loadSpotlight();
@@ -218,20 +223,37 @@ export function HomeView() {
     void navigate({ to: "/media/$mediaId", params: { mediaId: String(id) } });
   }
 
-  function handleTabChange(nextTab: HomeTabKey) {
-    if (nextTab === tab) return;
+  function handleMediaTabChange(nextType: MediaFilterType) {
+    if (nextType === mediaType) return;
     void navigate({
       to: "/",
-      search: (prev) => ({ ...prev, tab: nextTab === "all" ? undefined : nextTab }),
+      search: {
+        ...search,
+        type: nextType === "all" ? undefined : nextType,
+        status: nextType === "movie" && search.status === "watching" ? undefined : search.status,
+      },
       resetScroll: false,
     });
   }
 
-  function handleMediaTypeChange(nextType: MediaFilterType) {
+  function handleToggleStatusFilter(target: HomeStatusFilter) {
     void navigate({
       to: "/",
-      search: (prev) => ({ ...prev, type: nextType === "all" ? undefined : nextType }),
-      replace: true,
+      search: {
+        ...search,
+        status: search.status === target ? undefined : target,
+      },
+      resetScroll: false,
+    });
+  }
+
+  function handleToggleLikedFilter() {
+    void navigate({
+      to: "/",
+      search: {
+        ...search,
+        liked: search.liked ? undefined : true,
+      },
       resetScroll: false,
     });
   }
@@ -288,6 +310,14 @@ export function HomeView() {
   const spotPct = spotTotal > 0 ? Math.min(100, Math.round((spotDone / spotTotal) * 100)) : 0;
   const spotSegs = Math.min(Math.max(spotTotal, 1), 24);
   const spotNext = spot?.progress?.nextEpisode ?? null;
+
+  const statusChips: Array<{ key: HomeStatusFilter; label: string; count?: number }> = [
+    ...(mediaType !== "movie"
+      ? [{ key: "watching" as const, label: "在追", count: counts?.watching }]
+      : []),
+    { key: "watchlist", label: "想看", count: counts?.watchlist },
+    { key: "watched", label: "已看", count: counts?.watched },
+  ];
 
   return (
     <div>
@@ -414,14 +444,14 @@ export function HomeView() {
 
       <section className="shelf">
         <div className="filters-bar">
-          {TABS.map((t) => {
+          {MEDIA_TABS.map((t) => {
             const count = counts?.[t.key];
             return (
               <button
                 key={t.key}
                 type="button"
-                className={`tab-btn ${tab === t.key ? "active" : ""}`}
-                onClick={() => handleTabChange(t.key)}
+                className={`tab-btn ${mediaType === t.key ? "active" : ""}`}
+                onClick={() => handleMediaTabChange(t.key)}
               >
                 <span>{t.label}</span>
                 {count !== undefined && <span className="tab-count">{count}</span>}
@@ -441,16 +471,6 @@ export function HomeView() {
             />
             <select
               className="compact-select"
-              aria-label="筛选电影或剧集"
-              value={mediaType}
-              onChange={(e) => handleMediaTypeChange(e.target.value as MediaFilterType)}
-            >
-              <option value="all">全部类型</option>
-              <option value="movie">电影</option>
-              <option value="tv">剧集</option>
-            </select>
-            <select
-              className="compact-select"
               aria-label="排序方式"
               value={sort}
               onChange={(e) => handleSortChange(e.target.value as SortKey)}
@@ -461,6 +481,42 @@ export function HomeView() {
               <option value="added">加入时间</option>
             </select>
           </div>
+        </div>
+
+        <div className="sub-filters-bar" aria-label="按状态与喜欢筛选">
+          {statusChips.map((chip) => {
+            const active = statusFilter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                aria-pressed={active}
+                data-filter={chip.key}
+                className={`filter-chip ${active ? "active" : ""}`}
+                onClick={() => handleToggleStatusFilter(chip.key)}
+              >
+                {chip.key === "watching" && <Play size={12} fill={active ? "currentColor" : "none"} />}
+                {chip.key === "watchlist" && <Bookmark size={12} fill={active ? "currentColor" : "none"} />}
+                {chip.key === "watched" && <Check size={13} />}
+                <span>{chip.label}</span>
+                {chip.count !== undefined && <span className="chip-count">{chip.count}</span>}
+              </button>
+            );
+          })}
+
+          <span className="sub-filter-divider" aria-hidden="true" />
+
+          <button
+            type="button"
+            aria-pressed={likedOnly}
+            data-filter="liked"
+            className={`filter-chip ${likedOnly ? "active" : ""}`}
+            onClick={handleToggleLikedFilter}
+          >
+            <Heart size={12} fill={likedOnly ? "currentColor" : "none"} />
+            <span>喜欢</span>
+            {counts?.liked !== undefined && <span className="chip-count">{counts.liked}</span>}
+          </button>
         </div>
 
         {loading && items.length === 0 ? (

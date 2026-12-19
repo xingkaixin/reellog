@@ -17,7 +17,7 @@ interface DetailViewProps {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function statusColorVar(status: LibraryStatus): string {
+function statusColorVar(status: LibraryStatus | null): string {
   switch (status) {
     case "watchlist":
       return "var(--color-watchlist)";
@@ -25,7 +25,7 @@ function statusColorVar(status: LibraryStatus): string {
       return "var(--color-accent)";
     case "watched":
       return "var(--color-watched)";
-    case "dropped":
+    default:
       return "var(--color-dropped)";
   }
 }
@@ -85,7 +85,8 @@ export function DetailView({ mediaId }: DetailViewProps) {
 
   const { media, library, genres, credits, tags, notes, watchEvents, seasons, progress } = detail;
   const isTv = media.mediaType === "tv";
-  const currentStatus: LibraryStatus = library?.status ?? "watchlist";
+  const activeStatus: "watchlist" | "watching" | "watched" | null =
+    library && library.status !== "none" && library.status !== "dropped" ? library.status : null;
   const backdropUrl = tmdbImg(media.backdropPath || media.posterPath, "w1280");
   const posterUrl = tmdbImg(media.posterPath, "w500");
   const ambientUrl = tmdbImg(media.posterPath || media.backdropPath, "w185");
@@ -105,29 +106,38 @@ export function DetailView({ mediaId }: DetailViewProps) {
     media.originalTitle!.trim().toLowerCase() !== media.title.trim().toLowerCase();
 
   const meterNote =
-    currentStatus === "watched"
+    activeStatus === "watched"
       ? "全剧已看完"
-      : currentStatus === "dropped"
-        ? "已停追 · 保留当前进度"
-        : currentStatus === "watchlist"
+      : activeStatus === "watching"
+        ? progress?.nextEpisode
+          ? `正在追第 ${progress.nextEpisode.seasonNumber} 季`
+          : "在追中"
+        : activeStatus === "watchlist"
           ? "在想看清单中"
-          : progress?.nextEpisode
-            ? `正在追第 ${progress.nextEpisode.seasonNumber} 季`
-            : "在追中";
+          : done > 0
+            ? "未在追 · 保留当前进度"
+            : "未在追";
 
-  async function handleStatusChange(next: LibraryStatus) {
-    if (next === currentStatus) return;
-    const prev = currentStatus;
+  const mobileStatusLabel = activeStatus
+    ? STATUS_LABELS[activeStatus]
+    : isTv && done > 0
+      ? "不再追更"
+      : "未加入片单";
+
+  async function handleStatusChange(next: "watchlist" | "watching" | "watched" | null) {
+    const prev = activeStatus;
     const updated = await api.patchLibrary(media.id, { status: next });
     setDetail(updated);
-    if (next === "watched") {
+    if (next === null) {
+      if (prev === "watchlist") showFeedback("已取消想看");
+      else if (prev === "watching") showFeedback(done > 0 ? "已不再追更 · 进度已保留" : "已取消在追");
+      else if (prev === "watched") showFeedback("已取消已看");
+    } else if (next === "watched") {
       showFeedback(prev === "watchlist" ? "已标为已看 · 已自动移出想看" : "已标为已看");
     } else if (next === "watching") {
-      showFeedback(prev === "dropped" ? "已恢复追剧" : "已标为在追 · 移出想看");
-    } else if (next === "dropped") {
-      showFeedback("已弃坑 · 当前进度已保留");
+      showFeedback(prev === null && done > 0 ? "已恢复追剧" : "已标为在追");
     } else {
-      showFeedback("已加入想看清单");
+      showFeedback("已加入想看");
     }
   }
 
@@ -230,7 +240,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
                   {
                     "--pc": `${pct}%`,
                     "--segs": segs,
-                    "--meter-color": statusColorVar(currentStatus),
+                    "--meter-color": statusColorVar(activeStatus),
                   } as CSSProperties
                 }
               />
@@ -244,7 +254,7 @@ export function DetailView({ mediaId }: DetailViewProps) {
           <div className="action-dock" role="toolbar" aria-label={isTv ? "剧集操作" : "电影操作"}>
             <StatusCapsule
               mediaType={media.mediaType}
-              status={currentStatus}
+              status={activeStatus}
               onChange={(st) => void handleStatusChange(st)}
             />
 
@@ -299,10 +309,10 @@ export function DetailView({ mediaId }: DetailViewProps) {
           <div className="mobile-status-bar">
             <span
               className="mobile-status-dot"
-              style={{ background: statusColorVar(currentStatus) }}
+              style={{ background: statusColorVar(activeStatus) }}
             />
             <span>
-              {feedback || `当前状态：${STATUS_LABELS[currentStatus]}`}
+              {feedback || `当前状态：${mobileStatusLabel}`}
             </span>
           </div>
 

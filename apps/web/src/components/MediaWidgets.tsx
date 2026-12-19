@@ -3,7 +3,6 @@ import {
   Bookmark,
   Calendar,
   Check,
-  CircleOff,
   Clapperboard,
   Clock,
   Layers,
@@ -107,27 +106,27 @@ export function MediaMetaStrip({
   );
 }
 
+type ActiveSlot = "watchlist" | "watching" | "watched";
+
 interface StatusCapsuleProps {
   mediaType: MediaType;
   status: LibraryStatus | null | undefined;
   disabled?: boolean;
-  onChange: (next: LibraryStatus) => void;
+  onChange: (next: ActiveSlot | null) => void;
 }
 
-const MOVIE_SLOTS: LibraryStatus[] = ["watchlist", "watched"];
-const TV_SLOTS: LibraryStatus[] = ["watchlist", "watching", "watched", "dropped"];
+const MOVIE_SLOTS: ActiveSlot[] = ["watchlist", "watched"];
+const TV_SLOTS: ActiveSlot[] = ["watchlist", "watching", "watched"];
 
-function statusTip(state: LibraryStatus, active: boolean, isTv: boolean): string {
+function statusTip(state: ActiveSlot, active: boolean, isTv: boolean): string {
   switch (state) {
     case "watchlist":
-      return active ? "已在想看 · 观看后自动移出" : "想看 · 加入片单";
+      return active ? "已在想看 · 再点取消想看" : "想看 · 加入片单";
     case "watching":
-      return active ? "在追中 · 正在追更" : "在追 · 开始或恢复追剧";
+      return active ? "在追中 · 再点不再追更" : "在追 · 开始或恢复追剧";
     case "watched":
-      if (isTv) return active ? "已看 · 全剧已看完" : "已看 · 标为全剧看完";
-      return active ? "已看 · 已自动移出想看" : "标为已看 · 自动移出想看";
-    case "dropped":
-      return active ? "已弃坑 · 不再继续追" : "弃坑 · 停止追剧";
+      if (active) return "已看 · 再点取消已看";
+      return isTv ? "已看 · 标为全剧看完" : "标为已看 · 自动移出想看";
   }
 }
 
@@ -138,7 +137,7 @@ export function StatusCapsule({ mediaType, status, disabled, onChange }: StatusC
   return (
     <div
       className="status-capsule"
-      role="radiogroup"
+      role="group"
       aria-label={isTv ? "追剧状态" : "观看状态"}
     >
       {slots.map((st) => {
@@ -148,19 +147,17 @@ export function StatusCapsule({ mediaType, status, disabled, onChange }: StatusC
           <button
             key={st}
             type="button"
-            role="radio"
-            aria-checked={active}
+            aria-pressed={active}
             aria-label={tip}
             data-state={st}
             data-tip={tip}
             disabled={disabled}
             className={`status-slot ${active ? "active" : ""}`}
-            onClick={() => onChange(st)}
+            onClick={() => onChange(active ? null : st)}
           >
             {st === "watchlist" && <Bookmark size={16} fill={active ? "currentColor" : "none"} />}
             {st === "watching" && <Play size={15} fill={active ? "currentColor" : "none"} />}
             {st === "watched" && <Check size={17} />}
-            {st === "dropped" && <CircleOff size={16} />}
           </button>
         );
       })}
