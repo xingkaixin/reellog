@@ -1683,3 +1683,31 @@ small {
     width: 100%;
   }
 }
+
+@media (max-width: 500px) {
+  .site-header {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+  .logo-btn {
+    font-size: 21px;
+    gap: 6px;
+  }
+  .logo-btn svg {
+    width: 24px;
+    height: 24px;
+  }
+  .nav-link {
+    font-size: 13px;
+  }
+  .find-btn span {
+    display: none;
+  }
+}
+
+@media (max-width: 355px) {
+  .site-header {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+}
