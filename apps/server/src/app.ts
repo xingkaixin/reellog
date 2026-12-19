@@ -55,12 +55,40 @@ interface TvProgressSummary {
   nextEpisode: NextEpisodeSummary | null;
 }
 
-const VALID_STATUSES = new Set<LibraryStatus>(["watchlist", "watching", "watched", "dropped"]);
-const MOVIE_STATUSES = new Set<LibraryStatus>(["watchlist", "watched"]);
+const VALID_STATUSES = new Set<LibraryStatus>(["none", "watchlist", "watching", "watched", "dropped"]);
+const MOVIE_STATUSES = new Set<LibraryStatus>(["none", "watchlist", "watched"]);
 const SESSION_COOKIE = "reellog_session";
 
 function isValidStatusForMedia(mediaType: MediaType, status: LibraryStatus): boolean {
   return mediaType === "movie" ? MOVIE_STATUSES.has(status) : VALID_STATUSES.has(status);
+}
+
+function isInactiveStatus(status: LibraryStatus): boolean {
+  return status === "none" || status === "dropped";
+}
+
+function hasPersonalRecords(db: ReelDb, mediaId: number): boolean {
+  const hasEvent = db
+    .select({ id: watchEvents.id })
+    .from(watchEvents)
+    .where(eq(watchEvents.mediaId, mediaId))
+    .limit(1)
+    .get();
+  if (hasEvent) return true;
+  const hasNote = db
+    .select({ id: notes.id })
+    .from(notes)
+    .where(eq(notes.mediaId, mediaId))
+    .limit(1)
+    .get();
+  if (hasNote) return true;
+  const hasTag = db
+    .select({ tagId: mediaTags.tagId })
+    .from(mediaTags)
+    .where(eq(mediaTags.mediaId, mediaId))
+    .limit(1)
+    .get();
+  return Boolean(hasTag);
 }
 
 function tokenMatches(candidate: string | undefined, expected: string): boolean {
@@ -96,7 +124,7 @@ function recomputeWatchSummary(
   const lastWatchedAt = dated[dated.length - 1] ?? lib.lastWatchedAt;
 
   let nextStatus: LibraryStatus = lib.status;
-  if (m.mediaType === "tv" && autoUpdateTvStatus && (lib.status !== "dropped" || resumeDropped)) {
+  if (m.mediaType === "tv" && autoUpdateTvStatus && (!isInactiveStatus(lib.status) || resumeDropped)) {
     const regularEps = db
       .select({ id: episodes.id, airDate: episodes.airDate })
       .from(episodes)
@@ -620,6 +648,8 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
 
     const counts = {
       all: allRows.length,
+      movie: 0,
+      tv: 0,
       watching: 0,
       watchlist: 0,
       watched: 0,
@@ -627,7 +657,13 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
       liked: 0,
     };
     for (const r of allRows) {
-      counts[r.status]++;
+      if (r.mediaType === "movie") counts.movie++;
+      else counts.tv++;
+      if ((type === "movie" || type === "tv") && r.mediaType !== type) continue;
+      if (r.status === "watching") counts.watching++;
+      else if (r.status === "watchlist") counts.watchlist++;
+      else if (r.status === "watched") counts.watched++;
+      else if (r.status === "dropped") counts.dropped++;
       if (r.liked) counts.liked++;
     }
 
@@ -741,7 +777,7 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     }
 
     const body = (await c.req.json().catch(() => ({}))) as {
-      status?: LibraryStatus;
+      status?: LibraryStatus | null;
       liked?: boolean;
       note?: string;
       tags?: string[];
@@ -750,19 +786,29 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     const row = await ensureMediaFromTmdb(db, sqlite, tmdb, mediaType, tmdbId);
     const now = new Date().toISOString();
 
-    if (body.status !== undefined && !isValidStatusForMedia(mediaType, body.status)) {
+    const normalizedStatus: LibraryStatus | undefined =
+      body.status === null ? "none" : body.status;
+
+    if (normalizedStatus !== undefined && !isValidStatusForMedia(mediaType, normalizedStatus)) {
       return c.json({ error: "Invalid status for mediaType" }, 400);
     }
 
     const existingLib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, row.id)).get();
-    const targetStatus: LibraryStatus = body.status ?? existingLib?.status ?? "watchlist";
+    const hasNote = Boolean(body.note && body.note.trim());
+    const targetStatus: LibraryStatus =
+      normalizedStatus ?? existingLib?.status ?? (body.liked || hasNote ? "none" : "watchlist");
+    const targetLiked = body.liked !== undefined ? Boolean(body.liked) : (existingLib?.liked ?? false);
 
-    if (!existingLib) {
+    if (isInactiveStatus(targetStatus) && !targetLiked && !hasNote && !hasPersonalRecords(db, row.id)) {
+      if (existingLib) {
+        db.delete(userLibrary).where(eq(userLibrary.mediaId, row.id)).run();
+      }
+    } else if (!existingLib) {
       db.insert(userLibrary)
         .values({
           mediaId: row.id,
           status: targetStatus,
-          liked: Boolean(body.liked),
+          liked: targetLiked,
           firstWatchedAt: targetStatus === "watched" && mediaType === "movie" ? now : null,
           lastWatchedAt: targetStatus === "watched" && mediaType === "movie" ? now : null,
           addedAt: now,
@@ -772,8 +818,8 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     } else {
       db.update(userLibrary)
         .set({
-          status: body.status ?? existingLib.status,
-          liked: body.liked !== undefined ? Boolean(body.liked) : existingLib.liked,
+          status: targetStatus,
+          liked: targetLiked,
           updatedAt: now,
         })
         .where(eq(userLibrary.mediaId, row.id))
@@ -816,28 +862,52 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     if (!Number.isInteger(mediaId)) return c.json({ error: "Invalid id" }, 400);
 
     const m = db.select().from(media).where(eq(media.id, mediaId)).get();
+    if (!m) return c.json({ error: "Not found" }, 404);
     const lib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, mediaId)).get();
-    if (!m || !lib) return c.json({ error: "Not found" }, 404);
 
     const body = (await c.req.json().catch(() => ({}))) as {
-      status?: LibraryStatus;
+      status?: LibraryStatus | null;
       liked?: boolean;
     };
     const now = new Date().toISOString();
 
-    if (body.status !== undefined && !isValidStatusForMedia(m.mediaType, body.status)) {
+    const normalizedStatus: LibraryStatus | undefined =
+      body.status === null ? "none" : body.status;
+
+    if (normalizedStatus !== undefined && !isValidStatusForMedia(m.mediaType, normalizedStatus)) {
       return c.json({ error: "Invalid status for mediaType" }, 400);
     }
 
-    const nextStatus = body.status ?? lib.status;
-    const nextLiked = body.liked !== undefined ? Boolean(body.liked) : lib.liked;
+    const nextStatus: LibraryStatus = normalizedStatus ?? lib?.status ?? "none";
+    const nextLiked = body.liked !== undefined ? Boolean(body.liked) : (lib?.liked ?? false);
 
-    db.update(userLibrary)
-      .set({ status: nextStatus, liked: nextLiked, updatedAt: now })
-      .where(eq(userLibrary.mediaId, mediaId))
-      .run();
+    if (isInactiveStatus(nextStatus) && !nextLiked && !hasPersonalRecords(db, mediaId)) {
+      if (lib) {
+        db.delete(userLibrary).where(eq(userLibrary.mediaId, mediaId)).run();
+      }
+      return c.json(getMediaDetailPayload(db, mediaId));
+    }
 
-    if (m.mediaType === "movie" && body.status === "watched") {
+    if (!lib) {
+      db.insert(userLibrary)
+        .values({
+          mediaId,
+          status: nextStatus,
+          liked: nextLiked,
+          firstWatchedAt: nextStatus === "watched" && m.mediaType === "movie" ? now : null,
+          lastWatchedAt: nextStatus === "watched" && m.mediaType === "movie" ? now : null,
+          addedAt: now,
+          updatedAt: now,
+        })
+        .run();
+    } else {
+      db.update(userLibrary)
+        .set({ status: nextStatus, liked: nextLiked, updatedAt: now })
+        .where(eq(userLibrary.mediaId, mediaId))
+        .run();
+    }
+
+    if (m.mediaType === "movie" && nextStatus === "watched") {
       const hasEvent = db.select().from(watchEvents).where(eq(watchEvents.mediaId, mediaId)).get();
       if (!hasEvent) {
         db.insert(watchEvents)
@@ -877,8 +947,20 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     if (!Number.isInteger(mediaId)) return c.json({ error: "Invalid id" }, 400);
 
     const m = db.select().from(media).where(eq(media.id, mediaId)).get();
-    const lib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, mediaId)).get();
-    if (!m || !lib) return c.json({ error: "Not found" }, 404);
+    if (!m) return c.json({ error: "Not found" }, 404);
+    const existingLib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, mediaId)).get();
+    if (!existingLib) {
+      const nowInit = new Date().toISOString();
+      db.insert(userLibrary)
+        .values({
+          mediaId,
+          status: m.mediaType === "movie" ? "watched" : "watching",
+          liked: false,
+          addedAt: nowInit,
+          updatedAt: nowInit,
+        })
+        .run();
+    }
 
     const body = (await c.req.json().catch(() => ({}))) as {
       watchedAt?: string;

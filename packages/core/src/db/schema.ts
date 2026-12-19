@@ -9,7 +9,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 export type MediaType = "movie" | "tv";
-export type LibraryStatus = "watchlist" | "watching" | "watched" | "dropped";
+export type LibraryStatus = "none" | "watchlist" | "watching" | "watched" | "dropped";
 export type WatchSource = "manual" | "plex" | "justwatch" | "letterboxd";
 export type CreditRoleType = "cast" | "director" | "creator";
 

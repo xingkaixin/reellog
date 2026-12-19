@@ -171,6 +171,7 @@ export function importJustWatchFile(exportPath: string, dbPath: string) {
   let addedEvents = 0;
   let missingTmdbCount = 0;
   const statusCounts: Record<LibraryStatus, number> = {
+    none: 0,
     watched: 0,
     watching: 0,
     watchlist: 0,
