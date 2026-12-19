@@ -1,15 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#101010"/>
-  <g transform="translate(12 12)" fill="#ff704b">
-    <path transform="rotate(0 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(36 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(72 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(108 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(144 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(180 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(216 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(252 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(288 20 20)" d="M17 1h7l-3 12h-4z"/>
-    <path transform="rotate(324 20 20)" d="M17 1h7l-3 12h-4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="23" fill="#101010"/>
+  <g transform="translate(13 13) scale(.74)" fill="#ff704b">
+    <path id="reel" fill-rule="evenodd"
+      d="M3 94 20.2 28.2A34 34 0 1 1 64 69.2C72 82.5 82 85 97 74L92.5 90.5C71 104 51 94.5 41.7 69.1Q39 68.2 36.5 66.7L29.3 94Z
+       M61.26 32.60a9.4 9.4 0 1 0 18.8 0a9.4 9.4 0 1 0 -18.8 0Z
+       M48.00 54.66a9.4 9.4 0 1 0 18.8 0a9.4 9.4 0 1 0 -18.8 0Z
+       M25.94 41.40a9.4 9.4 0 1 0 18.8 0a9.4 9.4 0 1 0 -18.8 0Z
+       M39.20 19.34a9.4 9.4 0 1 0 18.8 0a9.4 9.4 0 1 0 -18.8 0Z
+       M49.10 37.00a3.9 3.9 0 1 0 7.8 0a3.9 3.9 0 1 0 -7.8 0Z"/>
   </g>
 </svg>

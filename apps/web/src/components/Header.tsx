@@ -7,8 +7,6 @@ interface HeaderProps {
   onLogout: () => void;
 }
 
-const APERTURE_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
-
 export function Header({ syncedCount, authRequired, onLogout }: HeaderProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
@@ -42,15 +40,8 @@ export function Header({ syncedCount, authRequired, onLogout }: HeaderProps) {
         className="logo-btn"
         onClick={() => void navigate({ to: "/", search: {} })}
       >
-        <svg viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
-          {APERTURE_ANGLES.map((deg) => (
-            <path
-              key={deg}
-              fill="currentColor"
-              transform={`rotate(${deg} 20 20)`}
-              d="M17 1h7l-3 12h-4z"
-            />
-          ))}
+        <svg viewBox="0 0 100 100" width="30" height="30" aria-hidden="true">
+          <use href="/icon.svg#reel" fill="currentColor" />
         </svg>
         <span>ReelLog</span>
       </button>

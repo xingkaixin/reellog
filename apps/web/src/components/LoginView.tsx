@@ -5,8 +5,6 @@ interface LoginViewProps {
   onSuccess: () => void;
 }
 
-const APERTURE_ANGLES = [0, 36, 72, 108, 144, 180, 216, 252, 288, 324];
-
 export function LoginView({ onSuccess }: LoginViewProps) {
   const [token, setToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -32,10 +30,8 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     <div className="login-page">
       <form className="login-card" onSubmit={handleSubmit}>
         <div className="login-brand">
-          <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
-            {APERTURE_ANGLES.map((deg) => (
-              <path key={deg} fill="currentColor" transform={`rotate(${deg} 20 20)`} d="M17 1h7l-3 12h-4z" />
-            ))}
+          <svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+            <use href="/icon.svg#reel" fill="currentColor" />
           </svg>
           <span>ReelLog</span>
         </div>
