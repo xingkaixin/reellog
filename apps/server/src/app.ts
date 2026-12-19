@@ -56,7 +56,12 @@ interface TvProgressSummary {
 }
 
 const VALID_STATUSES = new Set<LibraryStatus>(["watchlist", "watching", "watched", "dropped"]);
+const MOVIE_STATUSES = new Set<LibraryStatus>(["watchlist", "watched"]);
 const SESSION_COOKIE = "reellog_session";
+
+function isValidStatusForMedia(mediaType: MediaType, status: LibraryStatus): boolean {
+  return mediaType === "movie" ? MOVIE_STATUSES.has(status) : VALID_STATUSES.has(status);
+}
 
 function tokenMatches(candidate: string | undefined, expected: string): boolean {
   if (!candidate) return false;
@@ -66,7 +71,12 @@ function tokenMatches(candidate: string | undefined, expected: string): boolean 
   return timingSafeEqual(a, b);
 }
 
-function recomputeWatchSummary(db: ReelDb, mediaId: number, autoUpdateTvStatus = true) {
+function recomputeWatchSummary(
+  db: ReelDb,
+  mediaId: number,
+  autoUpdateTvStatus = true,
+  resumeDropped = false
+) {
   const m = db.select().from(media).where(eq(media.id, mediaId)).get();
   const lib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, mediaId)).get();
   if (!m || !lib) return;
@@ -86,7 +96,7 @@ function recomputeWatchSummary(db: ReelDb, mediaId: number, autoUpdateTvStatus =
   const lastWatchedAt = dated[dated.length - 1] ?? lib.lastWatchedAt;
 
   let nextStatus: LibraryStatus = lib.status;
-  if (m.mediaType === "tv" && autoUpdateTvStatus && lib.status !== "dropped") {
+  if (m.mediaType === "tv" && autoUpdateTvStatus && (lib.status !== "dropped" || resumeDropped)) {
     const regularEps = db
       .select({ id: episodes.id, airDate: episodes.airDate })
       .from(episodes)
@@ -740,11 +750,12 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     const row = await ensureMediaFromTmdb(db, sqlite, tmdb, mediaType, tmdbId);
     const now = new Date().toISOString();
 
+    if (body.status !== undefined && !isValidStatusForMedia(mediaType, body.status)) {
+      return c.json({ error: "Invalid status for mediaType" }, 400);
+    }
+
     const existingLib = db.select().from(userLibrary).where(eq(userLibrary.mediaId, row.id)).get();
-    const targetStatus: LibraryStatus =
-      body.status && VALID_STATUSES.has(body.status)
-        ? body.status
-        : existingLib?.status ?? "watchlist";
+    const targetStatus: LibraryStatus = body.status ?? existingLib?.status ?? "watchlist";
 
     if (!existingLib) {
       db.insert(userLibrary)
@@ -761,7 +772,7 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     } else {
       db.update(userLibrary)
         .set({
-          status: body.status && VALID_STATUSES.has(body.status) ? body.status : existingLib.status,
+          status: body.status ?? existingLib.status,
           liked: body.liked !== undefined ? Boolean(body.liked) : existingLib.liked,
           updatedAt: now,
         })
@@ -814,8 +825,11 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
     };
     const now = new Date().toISOString();
 
-    const nextStatus =
-      body.status && VALID_STATUSES.has(body.status) ? body.status : lib.status;
+    if (body.status !== undefined && !isValidStatusForMedia(m.mediaType, body.status)) {
+      return c.json({ error: "Invalid status for mediaType" }, 400);
+    }
+
+    const nextStatus = body.status ?? lib.status;
     const nextLiked = body.liked !== undefined ? Boolean(body.liked) : lib.liked;
 
     db.update(userLibrary)
@@ -917,7 +931,7 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
           })
           .onConflictDoNothing()
           .run();
-        recomputeWatchSummary(db, mediaId, true);
+        recomputeWatchSummary(db, mediaId, true, true);
       }
       return c.json(getMediaDetailPayload(db, mediaId));
     }
@@ -954,7 +968,7 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
           }
         }
       })();
-      recomputeWatchSummary(db, mediaId, true);
+      recomputeWatchSummary(db, mediaId, true, true);
       return c.json(getMediaDetailPayload(db, mediaId));
     }
 
@@ -979,6 +993,7 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
         .where(and(eq(watchEvents.mediaId, mediaId), eq(watchEvents.episodeId, ep.id)))
         .all();
 
+      let added = false;
       if (body.toggle && existing.length > 0) {
         db.delete(watchEvents)
           .where(and(eq(watchEvents.mediaId, mediaId), eq(watchEvents.episodeId, ep.id)))
@@ -995,8 +1010,9 @@ export function createApp({ db, sqlite, tmdb, apiToken }: AppDeps) {
           })
           .onConflictDoNothing()
           .run();
+        added = true;
       }
-      recomputeWatchSummary(db, mediaId, true);
+      recomputeWatchSummary(db, mediaId, true, added);
       return c.json(getMediaDetailPayload(db, mediaId));
     }
 
